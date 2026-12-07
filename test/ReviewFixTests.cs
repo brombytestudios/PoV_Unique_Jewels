@@ -130,4 +130,15 @@ static partial class UniqueJewelsTest
             Skip("Lookups (offline nicht ladbar)", string.Join(", ", u));
         }
     }
+
+    // Bau T (06.12.2026): der Testbefehl sfu_give legt nie etwas auf den Boden. PoVs Loot.Give wirft bei vollem Inventar
+    // den Rest vor den Spieler (ItemDrop.DropItem); deshalb gibt sfu_give hoechstens so viele Juwelen, wie Plaetze frei sind.
+    static void T_GiveFitsFreeSlots()
+    {
+        Type st = Our("SelfTest");
+        Check((int)Call(st, "FitCount", 67, 20) == 20, "67 gewuenscht, 20 Plaetze frei: 20 werden gegeben");
+        Check((int)Call(st, "FitCount", 3, 0) == 0, "kein Platz frei: nichts wird gegeben");
+        Check((int)Call(st, "FitCount", 2, 5) == 2, "genug Platz: alle werden gegeben");
+        Check((int)Call(st, "FitCount", 5, -1) == 0, "negative Platzzahl: nichts wird gegeben");
+    }
 }

@@ -125,7 +125,9 @@ namespace Senfdeckel.PoVUniqueJewels
                 foreach (object r in Roll(eye, level))
                 {
                     string id = (string)PovRefs.fRolledId.GetValue(r);
-                    if (!seen.Add(id)) dup++;
+                    // Eine Zeile ist Affix + Ref: die drei festen Zeilen (Leben, Eitr, Rune Shield) heissen alle "unique.stat"
+                    // und unterscheiden sich nur im Ref. Bis 1.0.0 zaehlte dieser Schritt nur das Affix (falscher Alarm "400").
+                    if (!seen.Add(id + "|" + (string)PovRefs.fRolledRef.GetValue(r))) dup++;
                     if (id.StartsWith("sfu.eye-")) eyes++;
                 }
                 if (eyes != (level >= 150 ? 3 : 2)) wrong++;
@@ -185,7 +187,7 @@ namespace Senfdeckel.PoVUniqueJewels
         {
             // dieselben Verweise wie beim Patchen
             MethodBase[] targets = {
-                PovRefs.mRead, PovRefs.mAddStats,
+                PovRefs.mRead, PovRefs.mAddStats, PovRefs.mRoll,
                 AccessTools.Method("PassiveTree.Resistances:Cap", new[] { PovRefs.tStatSet, PovRefs.tSubject }),
                 AccessTools.Method("PassiveTree.EventGains:Fire"),
                 AccessTools.Method(typeof(Character), "ApplyDamage"), AccessTools.Method(typeof(Character), "Stagger"),
@@ -209,7 +211,7 @@ namespace Senfdeckel.PoVUniqueJewels
         // Alle PoV-Stellen da (Gruppen von PovRefs und die bei Bedarf nachgeschlagenen); offline nicht ladbare erst hier pruefbar
         static void Lookup()
         {
-            foreach (string g in new[] { "kern", "werte", "radius" })
+            foreach (string g in new[] { "kern", "werte", "radius", "auswahl" })
                 Check(PovRefs.Has(g), "PoV-Gruppe " + g + " vollstaendig" + (PovRefs.Has(g) ? "" : ": " + string.Join(", ", PovRefs.MissingIn(g).ToArray())));
             Check(Lookups.Missing.Count == 0, "nachgeschlagene PoV-Stellen vorhanden" + (Lookups.Missing.Count == 0 ? "" : ": " + string.Join(", ", Lookups.Missing.ToArray())));
             Check(Lookups.Unloadable.Count == 0, "nachgeschlagene PoV-Stellen ladbar" + (Lookups.Unloadable.Count == 0 ? "" : ": " + string.Join(", ", Lookups.Unloadable.ToArray())));
@@ -255,6 +257,12 @@ namespace Senfdeckel.PoVUniqueJewels
         }
 
         // ------------------------------------------------------------------ sfu_give
+        // Wie viele von wanted Juwelen bei free freien Plaetzen gegeben werden (jedes Juwel belegt einen Platz)
+        internal static int FitCount(int wanted, int free)
+        {
+            return Math.Max(0, Math.Min(wanted, free));
+        }
+
         static void GiveCommand(Terminal.ConsoleEventArgs args)
         {
             Player p = Player.m_localPlayer;
@@ -271,14 +279,25 @@ namespace Senfdeckel.PoVUniqueJewels
                 object item = Make(d, level, out why);
                 if (item != null) items.Add(item); else fails.Add(d.Key + " (" + why + ")");
             }
-            if (items.Count > 0)
+            // Nie auf den Boden: PoVs Loot.Give legt bei vollem Inventar den Rest vor den Spieler (ItemDrop.DropItem). Deshalb
+            // nur so viele, wie Plaetze frei sind, einzeln und mit Pruefung direkt vor jedem Geben.
+            int given = 0;
+            int fit = FitCount(items.Count, p.GetInventory().GetEmptySlots());
+            if (fit > 0)
             {
                 MethodInfo give = AccessTools.Method("Valheiman.Api.Loot:Give");
-                Array arr = Array.CreateInstance(items[0].GetType(), items.Count);
-                for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
-                give.Invoke(null, new object[] { p, arr });
+                for (int i = 0; i < fit && p.GetInventory().GetEmptySlots() > 0; i++)
+                {
+                    Array one = Array.CreateInstance(items[i].GetType(), 1);
+                    one.SetValue(items[i], 0);
+                    give.Invoke(null, new object[] { p, one });
+                    given++;
+                }
             }
-            string msg = "PoV Unique Jewels: " + items.Count + " gegeben" + (fails.Count > 0 ? ", fehlgeschlagen: " + string.Join(", ", fails.ToArray()) : "");
+            int noRoom = items.Count - given;
+            string msg = "PoV Unique Jewels: " + given + " gegeben" +
+                         (noRoom > 0 ? ", " + noRoom + " nicht gegeben (kein Platz im Inventar, nichts faellt auf den Boden)" : "") +
+                         (fails.Count > 0 ? ", fehlgeschlagen: " + string.Join(", ", fails.ToArray()) : "");
             PoVUniqueJewelsPlugin.Note(msg);
             if (args.Context != null) args.Context.AddString(msg);
         }

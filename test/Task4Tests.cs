@@ -97,13 +97,7 @@ static partial class UniqueJewelsTest
 
     static void T_RollEach()
     {
-        EnsureLines();
-        try { UnityEngine.Random.Range(0, 2); }
-        catch (Exception e)
-        {
-            Skip("RollEach", "PoVs Wurf nutzt UnityEngine.Random, offline nicht lauffaehig (" + Inner(e) + "); im Spiel-Selbsttest");
-            return;
-        }
+        EnsureOfflineRolls();   // PoVs Wuerfler mit Test-Zufall (RollTests.cs)
         IDictionary defs = UniqueDefs();
         MethodInfo roll = pov.GetType("PassiveTree.Loot.UniqueItems", true).GetMethod("Roll", S);
         int bad = 0;
@@ -111,9 +105,14 @@ static partial class UniqueJewelsTest
         {
             object def = defs[(string)Get(d, "Id")];
             if (def == null) { bad++; continue; }
+            IList late = (IList)roll.Invoke(null, new object[] { def, 200 });
+            int wantLate = ExpectedRolls((string)Get(d, "LinesJson"), 200);
+            if (late.Count != wantLate) { Fail("Wurf " + Get(d, "Name") + " Stufe 200: " + late.Count + " Zeilen statt " + wantLate); bad++; }
+            if (StaleOffline(def, late)) { Fail("Wurf " + Get(d, "Name") + " Stufe 200: PoV haelt ihn fuer veraltet (Stale)"); bad++; }
             IList rolled = (IList)roll.Invoke(null, new object[] { def, 100 });
             int want = ExpectedRolls((string)Get(d, "LinesJson"), 100);
             if (rolled.Count != want) { Fail("Wurf " + Get(d, "Name") + ": " + rolled.Count + " Zeilen statt " + want); bad++; continue; }
+            if (StaleOffline(def, rolled)) { Fail("Wurf " + Get(d, "Name") + ": PoV haelt ihn fuer veraltet (Stale)"); bad++; }
             // Werte eigener Affixe liegen im Bereich der Zeile.
             foreach (object r in rolled)
             {

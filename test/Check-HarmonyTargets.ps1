@@ -19,6 +19,7 @@ if ($client) { $valheim['client'] = $client }
 # Typ, Methode, Parameter (Typnamen ohne Namespace), Quelle
 $targets = @(
   @('PassiveTree.Loot.UniqueItems', 'Read', 'Dictionary`2,List`1', 'pov'),
+  @('PassiveTree.Loot.UniqueItems', 'Roll', 'Def,Int32', 'pov'),
   @('PassiveTree.GemEffects', 'AddStats', 'StatSet,Progress', 'pov'),
   @('PassiveTree.Resistances', 'Cap', 'StatSet,Subject', 'pov'),
   @('PassiveTree.EventGains', 'Fire', 'Trigger,StatSet', 'pov'),

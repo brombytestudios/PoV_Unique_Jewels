@@ -36,7 +36,7 @@ $outDir = Join-Path $here 'out'; New-Item -ItemType Directory -Force $outDir | O
 $exe = Join-Path $bin 'UniqueJewelsTest.exe'
 $tests = @(Get-ChildItem $here -Filter '*.cs' | ForEach-Object { $_.FullName })
 & $csc /nologo /target:exe /platform:x64 /codepage:65001 ("/out:" + $exe) ("/r:" + (Join-Path $core '0Harmony.dll')) ("/r:" + (Join-Path $core 'BepInEx.dll')) `
-    ("/r:" + (Join-Path $managed 'UnityEngine.CoreModule.dll')) ("/r:" + (Join-Path $managed 'netstandard.dll')) ("/r:" + (Join-Path $managed 'assembly_valheim.dll')) `
+    ("/r:" + (Join-Path $core 'MonoMod.Utils.dll')) ("/r:" + (Join-Path $core 'Mono.Cecil.dll')) ("/r:" + (Join-Path $managed 'UnityEngine.CoreModule.dll')) ("/r:" + (Join-Path $managed 'netstandard.dll')) ("/r:" + (Join-Path $managed 'assembly_valheim.dll')) `
     '/r:System.Web.Extensions.dll' '/r:System.Drawing.dll' @tests
 if ($LASTEXITCODE -ne 0) { throw 'Test-Exe nicht kompiliert.' }
 

@@ -75,9 +75,12 @@ static partial class UniqueJewelsTest
         Check(n == 10 && ours.Count == 10, "10 Boss-Tabellen (" + n + "/" + ours.Count + ")");
         object morgrim;
         Check(ours.TryGetValue("sfu.boss-PT_Morgrim", out morgrim) && ((IList)Get(morgrim, "Entries")).Count == 6, "Morgrim: 6 Eintraege");
-        int bad = 0;
+        int bad = 0, scaled = 0;
         foreach (KeyValuePair<string, object> kv in ours)
         {
+            // PoVs LootTable hat QuantityAttempts und RarityChance als Voreinstellung AN: dann gilt Versuche x Menge des Kills
+            // und Chance x (1 + Seltenheit). Der Entwurf sagt "Chance pro Kill" (Config BossChance), also beide aus.
+            if ((bool)Get(kv.Value, "QuantityAttempts") || (bool)Get(kv.Value, "RarityChance")) scaled++;
             string prefab = kv.Key.Substring("sfu.boss-".Length);
             float want = prefab == "Eikthyr" || prefab == "gd_king" || prefab == "Bonemass" ? 0.04f : 0.03f;
             float chance = (float)Get(kv.Value, "Chance");
@@ -92,6 +95,7 @@ static partial class UniqueJewelsTest
             }
         }
         Check(bad == 0, "Chancen 0,04 (Eikthyr, gd_king, Bonemass) bzw. 0,03, 1 Versuch, nur Juwelen dieses Bosses, Gewicht 1");
+        Check(scaled == 0, "Chance pro Kill wie in der Config: Menge und Seltenheit des Kills aendern Versuche und Chance nicht (" + scaled + " von " + ours.Count + " Tabellen skalieren)");
         int defsWithBoss = 0;
         foreach (object d in OurDefs()) if (Get(d, "Boss") != null) defsWithBoss++;
         int entries = 0;

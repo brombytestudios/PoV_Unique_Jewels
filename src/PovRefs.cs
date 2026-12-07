@@ -14,7 +14,7 @@ namespace Senfdeckel.PoVUniqueJewels
 
         // Typen
         public static Type tJewels, tKind, tGem, tZone, tProgress, tTree, tNode, tPlugin;
-        public static Type tUniqueItems, tUDef, tLootAffixes, tADef, tTier, tRolled;
+        public static Type tUniqueItems, tUDef, tLootAffixes, tADef, tTier, tRolled, tLine;
         public static Type tGemEffects, tStatSet, tMod, tStat, tForm, tSubject, tCondition, tMiniJson;
         public static Type tItemCorruption, tItemRarity;
 
@@ -23,16 +23,16 @@ namespace Senfdeckel.PoVUniqueJewels
             fGemKind, fZoneSocket, fProgressAllocated, fTreeNodes, fNodeId, fNodeMods, fNodePos, fNodeSize, fModForm, fModOvers,
             fUDefs, fUDefId, fUDefRevision, fUDefLines, fRolledId, fRolledValue, fRolledRef,
             fADefId, fADefPlace, fADefText, fADefTiers, fADefWhole, fADefModRef, fTierMin, fTierMax, fTierWeight,
-            fBorn, fPovVersion;
+            fBorn, fPovVersion, fLineOneOf, fLineAffix, fLineWeight, fLineDistinct;
 
         // Methoden und Konstruktoren
         public static ConstructorInfo ctorKind;
         public static MethodInfo mReadLine, mRead, mRoll, mAffixAdd, mAffixFind, mAddStats, mAddAllMods, mModWhen, mModOver,
-            mMiniParse, mSocketed, mZones, mInside, mBoostOf, mGemAffixes;
+            mMiniParse, mSocketed, mZones, mInside, mBoostOf, mGemAffixes, mLineCountAt, mRollLine;
 
         // Gruppen: "kern" (Arten anmelden, Wirkungszeilen einspeisen) ist Pflicht. Fehlt etwas aus "werte" (eigene Wirkungen
         // der Wege S, R, E und Heimdall's Eye) oder "radius" (nur Weg R), faellt nur dieser Teil aus; die Juwelen bleiben,
-        // ihre PoV-eigenen Zeilen wirken weiter.
+        // ihre PoV-eigenen Zeilen wirken weiter. "auswahl": siehe unten in Resolve.
         static List<string> miss;
         static string group;
         static readonly Dictionary<string, List<string>> missingIn = new Dictionary<string, List<string>>();
@@ -148,6 +148,17 @@ namespace Senfdeckel.PoVUniqueJewels
             mInside = M(tJewels, "Inside", typeof(Vector2), tZone);
             mBoostOf = M(tJewels, "BoostOf", tProgress, tNode);
             if (!Has("werte")) Miss("(Gruppe werte unvollstaendig)");
+
+            // Auswahl-Zeilen mit mehr als einer Zeile (OneOfRolls, Heimdall's Eye). Fehlt hier etwas, traegt das Juwel wie
+            // bei PoV ueblich nur eine der Auswahl-Zeilen; alles andere bleibt.
+            group = "auswahl";
+            tLine = T("PassiveTree.Loot.UniqueItems+Line");
+            fLineOneOf = F(tLine, "OneOf");
+            fLineAffix = F(tLine, "Affix");
+            fLineWeight = F(tLine, "Weight");
+            fLineDistinct = F(tLine, "Distinct");
+            mLineCountAt = M(tLine, "CountAt", typeof(int));
+            mRollLine = M(tUniqueItems, "RollLine", tLine, tRolled != null ? typeof(List<>).MakeGenericType(tRolled) : null, typeof(int));
             return Has("kern");
         }
 

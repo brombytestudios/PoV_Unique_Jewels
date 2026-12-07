@@ -173,12 +173,7 @@ static partial class UniqueJewelsTest
         foreach (Match i in ids) set.Add(i.Groups[1].Value);
         Check(ids.Count == 27 && set.Count == 27, "27 verschiedene Eye-Zeilen im Pool (" + ids.Count + "/" + set.Count + ")");
         Check(m.Groups[2].Value == "2" && m.Groups[4].Value == "3", "2 Zeilen, ab Stufe " + m.Groups[3].Value + " 3 Zeilen");
-        try { UnityEngine.Random.Range(0, 2); }
-        catch (Exception e)
-        {
-            Skip("EyeRollsDistinct (200 Wuerfe)", "PoVs Wurf nutzt UnityEngine.Random, offline nicht lauffaehig (" + Inner(e) + "); im Spiel-Selbsttest");
-            return;
-        }
+        EnsureOfflineRolls();   // PoVs Wuerfler mit Test-Zufall (RollTests.cs)
         IDictionary defs = UniqueDefs();
         MethodInfo roll = pov.GetType("PassiveTree.Loot.UniqueItems", true).GetMethod("Roll", S);
         int dup = 0;
@@ -186,7 +181,7 @@ static partial class UniqueJewelsTest
         {
             HashSet<string> seen = new HashSet<string>();
             foreach (object r in (IList)roll.Invoke(null, new object[] { defs[(string)Get(def, "Id")], 100 }))
-                if (!seen.Add((string)r.GetType().GetField("Id", I).GetValue(r))) dup++;
+                if (!seen.Add(RId(r) + "|" + RRef(r))) dup++;   // Zeile = Affix + Ref (drei feste unique.stat-Zeilen)
         }
         Check(dup == 0, "200 Wuerfe ohne doppelte Zeile (" + dup + ")");
     }

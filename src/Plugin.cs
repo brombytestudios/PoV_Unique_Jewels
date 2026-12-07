@@ -16,7 +16,7 @@ namespace Senfdeckel.PoVUniqueJewels
     {
         public const string PluginGuid = "senfdeckel.povuniquejewels";
         public const string PluginName = "PoV Unique Jewels";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.2";
         public const string PovGuid = "treextr.pathofvalheiman";
         public const string ClusterGuid = "senfdeckel.povclusterjewels";
 
@@ -82,6 +82,10 @@ namespace Senfdeckel.PoVUniqueJewels
                 Start("Juwel-Werte", () => Effects.Patch(Harmony));
             }
             else Log.LogWarning("Eigene Wirkungen (Wege S, R, E, Heimdall's Eye) bleiben aus: " + string.Join(", ", PovRefs.MissingIn("werte").ToArray()));
+            if (Values && PovRefs.Has("auswahl")) Start("Auswahl-Zeilen", () => OneOfRolls.Patch(Harmony));
+            else if (Values)
+                Log.LogWarning("Auswahl-Zeilen werden nicht ergaenzt (Heimdall's Eye traegt dann nur eine Aura-Zeile): " +
+                               string.Join(", ", PovRefs.MissingIn("auswahl").ToArray()));
             Start("Selbsttest", () => SelfTest.Patch(Harmony));
         }
 

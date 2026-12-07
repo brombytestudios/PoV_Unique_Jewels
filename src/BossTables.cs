@@ -2,6 +2,10 @@
 // in der Id) mit den Juwelen dieses Bosses (Gewicht 1), 1 Versuch, Chance aus der Config. Chance 0 oder nur abgeschaltete
 // Juwelen: keine Tabelle. Register ist wiederholbar (entfernt zuerst die eigenen Tabellen) und laeuft nach jedem
 // Katalog-Laden (UniqueItems.Read-Postfix). PoVs eigene Katalog-Tabellen (LootCatalog.Tables) bleiben unberuehrt.
+// Seit 1.0.2 stehen QuantityAttempts und RarityChance der Tabelle aus: PoVs LootTable hat beide als Voreinstellung an,
+// dann rechnet LootExt.RollTable Versuche x Menge des Kills und Chance x (1 + Seltenheit). Der Entwurf sagt "Chance pro
+// Kill" wie in der Config; bis 1.0.1 konnte ein Boss deshalb mehr als ein Juwel der Tabelle fallen lassen (Sammellauf
+// 06.12.2026: 2 Juwelen bei Eikthyr mit Chance 1).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -33,6 +37,12 @@ namespace Senfdeckel.PoVUniqueJewels
             List<string> l = new List<string>();
             foreach (JewelDef d in JewelDefs.All) if (d.Boss != null && !l.Contains(d.Boss)) l.Add(d.Boss);
             return l;
+        }
+
+        static void SetIfThere(Type t, object o, string field, object value)
+        {
+            FieldInfo f = t.GetField(field);
+            if (f != null) f.SetValue(o, value);
         }
 
         internal static int Register()
@@ -68,6 +78,8 @@ namespace Senfdeckel.PoVUniqueJewels
                 tTable.GetField("Entries").SetValue(table, entries);
                 tTable.GetField("Attempts").SetValue(table, 1f);
                 tTable.GetField("Chance").SetValue(table, chance);
+                SetIfThere(tTable, table, "QuantityAttempts", false);
+                SetIfThere(tTable, table, "RarityChance", false);
                 tTable.GetField("Creatures").SetValue(table, creatures);
                 if ((bool)add.Invoke(null, new[] { table })) { registered.Add(id); n++; }
                 else PoVUniqueJewelsPlugin.WarnOnce("boss-add:" + id, "Boss-Tabelle " + id + " von PoV abgelehnt (siehe PoV-Log).");

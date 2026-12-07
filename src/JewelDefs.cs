@@ -100,9 +100,19 @@ namespace Senfdeckel.PoVUniqueJewels
             return "{\"affix\":" + Q(id) + ",\"min\":" + N(min) + ",\"max\":" + N(max) + "}";
         }
 
-        // Auswahl aus eigenen Affixen (Heimdall's Eye)
+        // Auswahl aus eigenen Affixen (Heimdall's Eye): count verschiedene, ab lateLevel lateCount.
+        // PoV selbst wuerfelt aus "oneOf" immer nur eine Alternative; die uebrigen wuerfelt OneOfRolls nach (dort die
+        // Begruendung). Jede Alternative traegt "lateCount" OHNE "lateLevel": das aendert ihren Wurf nicht, hebt aber die
+        // Obergrenze, bis zu der PoV den Wurf noch als aktuell ansieht (UniqueItems.Stale).
         static string OneOf(int count, int lateLevel, int lateCount, params string[] alternatives)
         {
+            int most = Math.Max(count, lateLevel > 0 ? lateCount : 0);
+            if (most > 1)
+            {
+                alternatives = (string[])alternatives.Clone();
+                for (int i = 0; i < alternatives.Length; i++)
+                    alternatives[i] = alternatives[i].Substring(0, alternatives[i].Length - 1) + ",\"lateCount\":" + most + "}";
+            }
             return "{\"oneOf\":[" + string.Join(",", alternatives) + "],\"count\":" + count + ",\"distinct\":true" +
                    (lateLevel > 0 ? ",\"lateLevel\":" + lateLevel + ",\"lateCount\":" + lateCount : "") + "}";
         }
