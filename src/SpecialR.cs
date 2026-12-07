@@ -2,6 +2,10 @@
 // verstaerkt wie bei PoV (Progress.Boosted mit Jewels.BoostOf). Umwandlungen heben den Knotenwert mit einem negierten Mod
 // auf und schreiben ihn umgewandelt neu. Jeder Knoten-Mod wird je Neuberechnung nur einmal umgewandelt, jedes Notable nur von
 // einem Juwel ersetzt (BeginPass). Knoten wie PoVs AddNodeStats: zerbrochene und stumme fehlen, gewaehrte zaehlen als zugeteilt.
+// Seit 1.0.3: der Durchlauf ueber alle Knoten nutzt gebundene Zugriffe (Fast.cs) statt Reflection je Knoten, und die
+// Knoten-Mods einer Zone werden je Werte-Rechnung nur einmal gesammelt (Merker von BeginPass bis EndPass). Ueber mehrere
+// Werte-Rechnungen wird nichts gemerkt: PoV aendert Groesse und Lage von Knoten an Ort und Stelle (NornOracle.Convert,
+// JewelReveal.BecomeRift, TreeRemote.MoveInPlace), und die Vorschau im Baum rechnet mit anderen zugeteilten Knoten.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -29,7 +33,19 @@ namespace Senfdeckel.PoVUniqueJewels
         static HashSet<string> passAlloc, passMuted;
         static Dictionary<string, float> passBoosts;
 
-        internal static void BeginPass() { done.Clear(); claimedNotables.Clear(); passProgress = null; }
+        // Merker je Werte-Rechnung: Zone (das geboxte Objekt dieses Juwels) -> ihre Knoten-Mods. Die Liste wird nur gelesen.
+        static bool passOpen;
+        static readonly List<object> memoZones = new List<object>();
+        static readonly List<List<NodeMod>> memoMods = new List<List<NodeMod>>();
+
+        internal static void BeginPass()
+        {
+            done.Clear(); claimedNotables.Clear(); passProgress = null;
+            memoZones.Clear(); memoMods.Clear(); passOpen = true;
+        }
+
+        // Ende der Werte-Rechnung: danach merkt sich ModsIn nichts mehr, bis die naechste beginnt
+        internal static void EndPass() { memoZones.Clear(); memoMods.Clear(); passOpen = false; }
 
         internal sealed class NodeMod
         {
@@ -50,13 +66,28 @@ namespace Senfdeckel.PoVUniqueJewels
             fOvers = PovRefs.fModOvers;
         }
 
-        internal static string KeyName(object mod) { Init(); return fKey.GetValue(mod).ToString(); }
-        internal static float ValueOf(object mod) { Init(); return (float)fValue.GetValue(mod); }
-        internal static string FormOf(object mod) { Init(); return fForm.GetValue(mod).ToString(); }
-        internal static bool Unconditional(object mod) { Init(); Array g = (Array)fGates.GetValue(mod); return g == null || g.Length == 0; }
+        internal static string KeyName(object mod) { if (Fast.Mods) return Fast.KeyName(mod); Init(); return fKey.GetValue(mod).ToString(); }
+        internal static float ValueOf(object mod) { if (Fast.Mods) return Fast.Value(mod); Init(); return (float)fValue.GetValue(mod); }
+        internal static string FormOf(object mod) { if (Fast.Mods) return Fast.FormName(mod); Init(); return fForm.GetValue(mod).ToString(); }
+
+        internal static bool Unconditional(object mod)
+        {
+            Array g;
+            if (Fast.Mods) g = Fast.Gates(mod);
+            else { Init(); g = (Array)fGates.GetValue(mod); }
+            return g == null || g.Length == 0;
+        }
 
         internal static string[] OversOf(object mod)
         {
+            if (Fast.Mods)
+            {
+                Array a = Fast.Overs(mod);
+                if (a == null) return new string[0];
+                string[] t = new string[a.Length];
+                for (int i = 0; i < a.Length; i++) t[i] = Fast.SubjectName(a, i);
+                return t;
+            }
             Init();
             Array o = (Array)fOvers.GetValue(mod);
             if (o == null) return new string[0];
@@ -65,10 +96,20 @@ namespace Senfdeckel.PoVUniqueJewels
             return s;
         }
 
+        // Zahl der Subjects, wie OversOf(mod).Length, ohne die Namen zu bilden
+        static int OversCount(object mod)
+        {
+            Array o;
+            if (Fast.Mods) o = Fast.Overs(mod);
+            else { Init(); o = (Array)fOvers.GetValue(mod); }
+            return o == null ? 0 : o.Length;
+        }
+
         // Einmal je Neuberechnung und Fortschritt: wie PoVs RecomputeStats
         static void Prepare(EffectContext c)
         {
             if (passProgress != null && ReferenceEquals(passProgress, c.Progress)) return;
+            memoZones.Clear(); memoMods.Clear();   // anderer Fortschritt, andere zugeteilte Knoten: nichts Gemerktes gilt weiter
             passProgress = c.Progress;
             passAlloc = new HashSet<string>();
             passMuted = new HashSet<string>();
@@ -131,33 +172,97 @@ namespace Senfdeckel.PoVUniqueJewels
         internal static List<NodeMod> ModsIn(EffectContext c)
         {
             Init();
-            List<NodeMod> list = new List<NodeMod>();
-            if (c.Zone == null || c.Progress == null) return list;
+            if (c.Zone == null || c.Progress == null) return new List<NodeMod>();
             IDictionary nodes = PovRefs.fTreeNodes.GetValue(null) as IDictionary;
-            if (nodes == null) return list;
+            if (nodes == null) return new List<NodeMod>();
             Prepare(c);
+            bool memo = passOpen && Fast.Memo;
+            if (memo)
+                for (int i = 0; i < memoZones.Count; i++)
+                    if (ReferenceEquals(memoZones[i], c.Zone)) return memoMods[i];
+            List<NodeMod> list = Collect(c, nodes);
+            if (memo) { memoZones.Add(c.Zone); memoMods.Add(list); }
+            return list;
+        }
+
+        // Ein Durchlauf ueber alle Knoten des Baums. Reihenfolge und Pruefungen wie in 1.0.2; mit gebundenen Zugriffen
+        // (fast) ohne Reflection je Knoten, sonst genau der Weg von 1.0.2.
+        static List<NodeMod> Collect(EffectContext c, IDictionary nodes)
+        {
+            List<NodeMod> list = new List<NodeMod>();
+            bool fast = Fast.Scan;
+            if (fast && Fast.Loop)
+            {
+                // Ein gebundener Aufruf prueft alle Knoten (null, Groesse, Jewels.Inside) und liefert die im Radius
+                List<object> inZone = new List<object>();
+                Fast.CollectInside(nodes, c.Zone, inZone);
+                foreach (object node in inZone) Visit(list, c, node, true, true);
+                return list;
+            }
             foreach (object node in nodes.Values)
             {
                 if (node == null) continue;
-                string size = PovRefs.fNodeSize.GetValue(node).ToString();
-                if (Array.IndexOf(Skip, size) >= 0) continue;
-                Vector2 pos = (Vector2)PovRefs.fNodePos.GetValue(node);
-                if (!(bool)PovRefs.mInside.Invoke(null, new[] { (object)pos, c.Zone })) continue;
-                string id = (string)PovRefs.fNodeId.GetValue(node);
-                if (passMuted.Contains(id)) continue;
-                if (Lookups.NodeBroken != null && (bool)Lookups.NodeBroken.GetValue(node)) continue;
-                bool allocated = passAlloc.Contains(id);
-                float boost;
-                if (BoostOverride != null) boost = BoostOverride(c.Progress, node);
-                else if (passBoosts != null) { if (!passBoosts.TryGetValue(id, out boost)) boost = 0f; }
-                else boost = Boost(c.Progress, node);
-                IEnumerable mods = PovRefs.fNodeMods.GetValue(node) as IEnumerable;
-                if (mods == null) continue;
-                List<object> final = Rows(BoostedMods(node, mods, boost));
-                for (int i = 0; i < final.Count; i++)
-                    list.Add(new NodeMod { Key = id + "#" + i, Mod = final[i], Allocated = allocated, Notable = size == "Notable", NodeId = id });
+                Visit(list, c, node, fast, false);
             }
             return list;
+        }
+
+        // Ein Knoten: Groesse, Zone (ausser insideKnown), stumm, zerbrochen, zugeteilt, Verstaerkung, Zeilen
+        static void Visit(List<NodeMod> list, EffectContext c, object node, bool fast, bool insideKnown)
+        {
+            string id;
+            bool notable;
+            if (fast)
+            {
+                Fast.SizeInfo si = Fast.SizeOf(node);
+                if (si.Skip) return;
+                if (!insideKnown && !Fast.Inside(node, c.Zone)) return;
+                id = Fast.NodeId(node);
+                notable = si.Notable;
+            }
+            else
+            {
+                string size = PovRefs.fNodeSize.GetValue(node).ToString();
+                if (Array.IndexOf(Skip, size) >= 0) return;
+                Vector2 pos = (Vector2)PovRefs.fNodePos.GetValue(node);
+                if (!(bool)PovRefs.mInside.Invoke(null, new[] { (object)pos, c.Zone })) return;
+                id = (string)PovRefs.fNodeId.GetValue(node);
+                notable = size == "Notable";
+            }
+            if (passMuted.Contains(id)) return;
+            if (Lookups.NodeBroken != null && (fast && Fast.HasBroken ? Fast.NodeBroken(node) : (bool)Lookups.NodeBroken.GetValue(node))) return;
+            bool allocated = passAlloc.Contains(id);
+            float boost;
+            if (BoostOverride != null) boost = BoostOverride(c.Progress, node);
+            else if (passBoosts != null) { if (!passBoosts.TryGetValue(id, out boost)) boost = 0f; }
+            else boost = Boost(c.Progress, node);
+            IEnumerable mods = (fast ? Fast.NodeMods(node) : PovRefs.fNodeMods.GetValue(node)) as IEnumerable;
+            if (mods == null) return;
+            List<object> final = Rows(BoostedMods(node, mods, boost));
+            for (int i = 0; i < final.Count; i++)
+                list.Add(new NodeMod { Key = id + "#" + i, Mod = final[i], Allocated = allocated, Notable = notable, NodeId = id });
+        }
+
+        // Fuer sfu_selftest: die Knoten-Mods einer Zone als Text (Kommazahlen als Bitmuster), ueber die gebundenen Zugriffe
+        // (reference = false) oder ueber Reflection wie 1.0.2 (reference = true). Liest nur.
+        internal static string Describe(object progress, object zone, bool reference, out int count)
+        {
+            bool was = Fast.Reference;
+            Fast.Reference = reference;
+            try
+            {
+                BeginPass();
+                List<NodeMod> mods = ModsIn(new EffectContext(null, progress, null, zone, null));
+                count = mods.Count;
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                foreach (NodeMod m in mods)
+                    sb.Append(m.Key).Append('|').Append(m.NodeId).Append('|').Append(m.Allocated ? 'a' : '-').Append(m.Notable ? 'n' : '-').Append('|')
+                      .Append(KeyName(m.Mod)).Append('|').Append(FormOf(m.Mod)).Append('|')
+                      .Append(BitConverter.ToInt32(BitConverter.GetBytes(ValueOf(m.Mod)), 0).ToString("X8")).Append('|')
+                      .Append(Unconditional(m.Mod) ? 'u' : 'g').Append('|').Append(string.Join(",", OversOf(m.Mod))).Append('\n');
+                return sb.ToString();
+            }
+            finally { EndPass(); Fast.Reference = was; }
         }
 
         // Verstaerkte Knoten-Mods wie bei PoV: Progress.Boosted rechnet Wert * (1 + boost) fuer die Mods, die
@@ -169,7 +274,9 @@ namespace Senfdeckel.PoVUniqueJewels
             {
                 try
                 {
-                    foreach (object m in (IEnumerable)Lookups.Boosted.Invoke(null, new object[] { node, mods, boost })) list.Add(m);
+                    IEnumerable boosted = Fast.Rows && Fast.HasBoosted ? Fast.Boosted(node, mods, boost)
+                                                                      : (IEnumerable)Lookups.Boosted.Invoke(null, new object[] { node, mods, boost });
+                    foreach (object m in boosted) list.Add(m);
                     return list;
                 }
                 catch (Exception e)
@@ -193,10 +300,11 @@ namespace Senfdeckel.PoVUniqueJewels
             if (Lookups.TreeRows == null) return mods;
             try
             {
-                IList typed = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(PovRefs.tMod));
+                bool fast = Fast.Rows && Fast.HasTreeRows;
+                IList typed = fast ? Fast.NewModList() : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(PovRefs.tMod));
                 foreach (object m in mods) typed.Add(m);
                 List<object> rows = new List<object>();
-                foreach (object m in (IEnumerable)Lookups.TreeRows.Invoke(null, new object[] { typed })) rows.Add(m);
+                foreach (object m in fast ? Fast.TreeRows(typed) : (IEnumerable)Lookups.TreeRows.Invoke(null, new object[] { typed })) rows.Add(m);
                 return rows;
             }
             catch (Exception e)
@@ -237,17 +345,17 @@ namespace Senfdeckel.PoVUniqueJewels
             if (newKey != null)
             {
                 string name = PovRefs.StatName(newKey);
-                if (!Enum.IsDefined(PovRefs.tStat, name))
+                if (!Fast.IsDefined(PovRefs.tStat, name))
                 {
                     PoVUniqueJewelsPlugin.WarnOnce("stat:" + newKey, "Stat " + newKey + " fehlt in dieser PoV-Version: Knotenwerte dafuer bleiben unveraendert.");
                     return null;
                 }
-                fKey.SetValue(n, Enum.Parse(PovRefs.tStat, name));
+                fKey.SetValue(n, Fast.Parse(PovRefs.tStat, name));
             }
             if (newOvers != null)
             {
                 foreach (string s in newOvers)
-                    if (!Enum.IsDefined(PovRefs.tSubject, s))
+                    if (!Fast.IsDefined(PovRefs.tSubject, s))
                     {
                         PoVUniqueJewelsPlugin.WarnOnce("subject:" + s, "Subject " + s + " fehlt in dieser PoV-Version: Knotenwerte dafuer bleiben unveraendert.");
                         return null;
@@ -272,7 +380,7 @@ namespace Senfdeckel.PoVUniqueJewels
         internal static bool IsAttr(object mod, string attr)
         {
             string f = FormOf(mod);
-            return KeyName(mod) == PovRefs.StatName(attr) && Unconditional(mod) && OversOf(mod).Length == 0 && (f == "Native" || f == "Flat");
+            return KeyName(mod) == PovRefs.StatName(attr) && Unconditional(mod) && OversCount(mod) == 0 && (f == "Native" || f == "Flat");
         }
 
         internal static float AttrSum(EffectContext c, string attr, bool allocated, bool consume)

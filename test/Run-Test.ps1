@@ -9,9 +9,12 @@ Offline-Test von PoV Unique Jewels gegen PoV 7.0.2 und 7.2.1, je ohne und mit Po
 - Volle Ausgabe je Lauf in test\out\<lauf>.txt; auf der Konsole nur Ergebnis-, FAIL- und SKIP-Zeilen.
 - -Only: Testnamen (Komma-Liste, * erlaubt), z. B. -Only RefsResolve oder -Only 'Defs*,PoolWeightSum'.
 - -Runs: Auswahl der Laeufe (702, 721, 702c, 721c; c = mit Cluster Jewels). Standard: alle vier.
+- Geprueft wird dist-<Version>\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll (<Version> = PluginVersion in src\Plugin.cs).
+  -Dll: eine andere DLL, z. B. die eingefrorene 1.0.2 in ..\dist (Tests, die es erst seit 1.0.3 gibt, mit -Only aussparen).
+- Vergleich der Werte gegen 1.0.2 und Zeitmessung: test\vergleich\Run-Vergleich.ps1.
 #>
 [CmdletBinding()]
-param([string]$Only = '*', [string[]]$Runs = @('702', '721', '702c', '721c'), [switch]$Build)
+param([string]$Only = '*', [string[]]$Runs = @('702', '721', '702c', '721c'), [switch]$Build, [string]$Dll)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $tool = Split-Path -Parent $here
@@ -28,7 +31,8 @@ $pov = @{
   '721' = Join-Path $root 'downloads\treextr-PathOfValheiman-7.2.1\extracted\plugins\PathOfValheiman\PathOfValheiman.dll'
 }
 $clusterDll = Join-Path $root 'Tools\PoVClusterJewels\dist-pov7\Senfdeckel-PoVClusterJewels\PoVClusterJewels.dll'
-$ourDll = Join-Path $tool 'dist\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll'
+$verLine = Select-String -Path (Join-Path $tool 'src\Plugin.cs') -Pattern 'PluginVersion\s*=\s*"([0-9.]+)"' | Select-Object -First 1
+$ourDll = if ($Dll) { (Resolve-Path $Dll).Path } else { Join-Path $tool ("dist-{0}\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll" -f $verLine.Matches[0].Groups[1].Value) }
 if (-not (Test-Path $ourDll)) { throw "Plugin fehlt: $ourDll (erst Build-PoVUniqueJewels.ps1 oder -Build)." }
 
 $bin = Join-Path $here 'bin'; New-Item -ItemType Directory -Force $bin | Out-Null
@@ -40,6 +44,7 @@ $tests = @(Get-ChildItem $here -Filter '*.cs' | ForEach-Object { $_.FullName })
     '/r:System.Web.Extensions.dll' '/r:System.Drawing.dll' @tests
 if ($LASTEXITCODE -ne 0) { throw 'Test-Exe nicht kompiliert.' }
 
+Write-Host ("Plugin: {0}  {1}" -f (Get-FileHash $ourDll -Algorithm SHA256).Hash, $ourDll)
 $fail = 0
 foreach ($r in $Runs) {
   $ver = $r.Substring(0, 3); $withCluster = $r.EndsWith('c')

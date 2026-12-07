@@ -40,6 +40,9 @@ namespace Senfdeckel.PoVUniqueJewels
         // Nur fuer den Offline-Test: diese Namen gelten als fehlend (Format wie in der Fehlerliste, z. B. "Jewels.Zones(2)").
         internal static readonly HashSet<string> Pretend = new HashSet<string>();
 
+        // Zaehlt jedes Resolve: Fast bindet seine Zugriffe neu, wenn sich der Stempel aendert
+        internal static int Stamp;
+
         internal static bool Has(string g)
         {
             List<string> l;
@@ -57,6 +60,7 @@ namespace Senfdeckel.PoVUniqueJewels
         {
             miss = missing;
             missingIn.Clear();
+            Stamp++;
 
             group = "kern";
             tJewels = T("PassiveTree.Jewels");
@@ -159,6 +163,7 @@ namespace Senfdeckel.PoVUniqueJewels
             fLineDistinct = F(tLine, "Distinct");
             mLineCountAt = M(tLine, "CountAt", typeof(int));
             mRollLine = M(tUniqueItems, "RollLine", tLine, tRolled != null ? typeof(List<>).MakeGenericType(tRolled) : null, typeof(int));
+            Stamp++;
             return Has("kern");
         }
 
@@ -198,7 +203,20 @@ namespace Senfdeckel.PoVUniqueJewels
         static readonly string[][] StatAliases = {
             new[] { "AttrStrength", "AttrMight" }, new[] { "AttrDexterity", "AttrFinesse" }, new[] { "AttrIntelligence", "AttrSpirit" } };
 
+        // Seit 1.0.3 mit Speicher je Name (die Werte-Rechnung fragt je Knoten-Mod): gleiche Antwort wie StatNameOf
+        static readonly Dictionary<string, string> statNameCache = new Dictionary<string, string>();
+        static Type statNameFor;
+
         internal static string StatName(string name)
+        {
+            if (name == null || Fast.Reference) return StatNameOf(name);
+            if (!ReferenceEquals(statNameFor, tStat)) { statNameCache.Clear(); statNameFor = tStat; }
+            string s;
+            if (!statNameCache.TryGetValue(name, out s)) { s = StatNameOf(name); statNameCache[name] = s; }
+            return s;
+        }
+
+        static string StatNameOf(string name)
         {
             if (tStat == null || Enum.IsDefined(tStat, name)) return name;
             foreach (string[] a in StatAliases)

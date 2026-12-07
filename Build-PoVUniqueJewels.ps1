@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Baut das Plugin "PoV Unique Jewels" nach Tools\PoVUniqueJewels\dist\Senfdeckel-PoVUniqueJewels\.
+Baut das Plugin "PoV Unique Jewels" nach Tools\PoVUniqueJewels\dist-<Version>\Senfdeckel-PoVUniqueJewels\.
 
 .DESCRIPTION
 - Kompiliert alle src\*.cs mit dem in Windows enthaltenen csc.exe (.NET Framework 4, C# 5), wie die anderen eigenen Plugins.
@@ -10,20 +10,28 @@ Baut das Plugin "PoV Unique Jewels" nach Tools\PoVUniqueJewels\dist\Senfdeckel-P
 - Bettet je Juwel zwei Bilder ein (gezeichnet mit Tools\PoVIconForge), wie PoV: icons\sfu-<key>.png (Inventar) als
   SFUniqueJewels.icon.<key>.png und icons\sfs-<key>.png (Sockel im Baum) als SFUniqueJewels.socket.<key>.png.
   -RequireIcons bricht ab, wenn nicht je genau 67 Bilder da sind (Pflicht fuer einen Ausgabe-Bau).
-- Ergebnis: dist\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll und dist\Senfdeckel-PoVUniqueJewels.sha256.txt.
-  Gehoert nach BepInEx\plugins\Senfdeckel-PoVUniqueJewels\ bei allen Spielern und auf dem Server.
+- Ergebnis: dist-<Version>\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll und dist-<Version>\Senfdeckel-PoVUniqueJewels.sha256.txt.
+  <Version> ist PluginVersion aus src\Plugin.cs. Gehoert nach BepInEx\plugins\Senfdeckel-PoVUniqueJewels\ bei allen Spielern
+  und auf dem Server.
+- dist\ ist seit 1.0.3 eingefroren (1.0.2, live mit Version 2.0.0, Quelle in linie-1.0.2\): dieses Skript schreibt dort nie hin.
+  -DistDir waehlt einen anderen Ausgabeordner (statt dist-<Version>), ebenfalls nie dist\.
 
 .EXAMPLE
 .\Tools\PoVUniqueJewels\Build-PoVUniqueJewels.ps1
 .\Tools\PoVUniqueJewels\Build-PoVUniqueJewels.ps1 -RequireIcons
 #>
 [CmdletBinding()]
-param([switch]$RequireIcons)
+param([switch]$RequireIcons, [string]$DistDir)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $root = Split-Path -Parent (Split-Path -Parent $here)
 $src = Join-Path $here 'src'
-$distDir = Join-Path $here 'dist'
+$verLine = Select-String -Path (Join-Path $src 'Plugin.cs') -Pattern 'PluginVersion\s*=\s*"([0-9.]+)"' | Select-Object -First 1
+if (-not $verLine) { throw 'PluginVersion in src\Plugin.cs nicht gefunden.' }
+$version = $verLine.Matches[0].Groups[1].Value
+$distDir = if ($DistDir) { $DistDir } else { Join-Path $here ("dist-" + $version) }
+$frozen = [IO.Path]::GetFullPath((Join-Path $here 'dist')).TrimEnd('\')
+if ([IO.Path]::GetFullPath($distDir).TrimEnd('\') -ieq $frozen) { throw 'dist\ ist eingefroren (1.0.2). Ausgabe nur nach dist-<Version>\ oder -DistDir.' }
 $out = Join-Path $distDir 'Senfdeckel-PoVUniqueJewels'
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -60,4 +68,4 @@ if ($LASTEXITCODE -ne 0) { throw 'Kompilieren fehlgeschlagen.' }
 $lines = foreach ($f in Get-ChildItem $out -File) { '{0}  {1}  {2} Byte' -f (Get-FileHash $f.FullName -Algorithm SHA256).Hash, $f.Name, $f.Length }
 $lines | Set-Content (Join-Path $distDir 'Senfdeckel-PoVUniqueJewels.sha256.txt') -Encoding ASCII
 $lines | ForEach-Object { Write-Host $_ }
-Write-Host "Gebaut: $out ($($sources.Count) Quellen, $($icons.Count) Inventar- und $($sockets.Count) Sockelbilder, BepInEx $($bep.version))"
+Write-Host "Gebaut: Version $version nach $out ($($sources.Count) Quellen, $($icons.Count) Inventar- und $($sockets.Count) Sockelbilder, BepInEx $($bep.version))"

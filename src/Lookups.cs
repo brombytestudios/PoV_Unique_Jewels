@@ -30,10 +30,14 @@ namespace Senfdeckel.PoVUniqueJewels
 
         const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
+        // Zaehlt jedes Resolve: Fast bindet seine Zugriffe neu, wenn sich der Stempel aendert
+        internal static int Stamp;
+
         internal static void Resolve()
         {
             Missing.Clear();
             Unloadable.Clear();
+            Stamp++;
             RarityOf = Method("Valheiman.Api.Items", "RarityOf", 1);
             ElementalAilments = Method("PassiveTree.DamageNet", "ElementalAilments", 1);
             Chill = Method("PassiveTree.Gems.SpellGems", "Chill", 1);
@@ -65,6 +69,7 @@ namespace Senfdeckel.PoVUniqueJewels
             GemCatalogFind = Method("PassiveTree.Gems.GemCatalog", "Find", 1);
             GemAurasHeld = Field("PassiveTree.Gems.GemAuras", "held");
             HeldUntil = Field("PassiveTree.Gems.GemAuras+Held", "Until");
+            Stamp++;
         }
 
         static Type TypeOf(string name)

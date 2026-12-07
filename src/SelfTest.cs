@@ -28,7 +28,7 @@ namespace Senfdeckel.PoVUniqueJewels
         static void TerminalPostfix()
         {
             new Terminal.ConsoleCommand("sfu_selftest", "- PoV Unique Jewels: Selbsttest im Spiel (Ergebnis im Log)",
-                new Terminal.ConsoleEvent(args => { Run(); if (args.Context != null) args.Context.AddString(Summary()); }),
+                new Terminal.ConsoleEvent(args => { Run(true); if (args.Context != null) args.Context.AddString(Summary()); }),
                 false, false, false, false, false, false, null, false, false, false);
             new Terminal.ConsoleCommand("sfu_give", "[Key|all] [Stufe] - PoV Unique Jewels zum Testen",
                 new Terminal.ConsoleEvent(GiveCommand), true, false, false, false, false, false, null, false, false, false);
@@ -43,7 +43,7 @@ namespace Senfdeckel.PoVUniqueJewels
             if (firstSeen < 0f) { firstSeen = now; return; }
             if (now - firstSeen < 5f) return;
             autoDone = true;
-            Run();
+            Run(false);
         }
 
         static string Summary() { return "[SFU selftest] " + ok + " ok, " + failed + " fehlgeschlagen"; }
@@ -54,7 +54,8 @@ namespace Senfdeckel.PoVUniqueJewels
             else { failed++; report.Add("FAIL " + what); }
         }
 
-        internal static void Run()
+        // full: vom Befehl sfu_selftest (vergleicht die gebundenen Zugriffe in bis zu 40 Zonen); der Lauf nach dem Spawn nimmt eine
+        internal static void Run(bool full)
         {
             ok = 0; failed = 0; report.Clear();
             Step("Wuerfe", Rolls);
@@ -65,6 +66,7 @@ namespace Senfdeckel.PoVUniqueJewels
             Step("PoV-Stellen", Lookup);
             Step("Juwel-Arten", Kinds);
             Step("Spieler", LivePlayer);
+            Step("Gebundene Zugriffe", () => FastPath(full ? 40 : 1));
             foreach (string r in report) PoVUniqueJewelsPlugin.Log.LogWarning("[SFU selftest] " + r);
             if (failed > 0) PoVUniqueJewelsPlugin.Log.LogWarning(Summary());
             else PoVUniqueJewelsPlugin.Note(Summary());
@@ -254,6 +256,74 @@ namespace Senfdeckel.PoVUniqueJewels
                 }
             report.Add("Info: gesockelte eigene Juwelen: " + socketed);
             Check(true, "Spieler-Abfragen ohne Ausnahme");
+        }
+
+        // Seit 1.0.3: die Knoten-Mods im Radius einmal ueber die gebundenen Zugriffe und einmal ueber Reflection wie 1.0.2
+        // sammeln und vergleichen (am Baum und Fortschritt dieses Spielers), dazu die Zeit je Zone. Zonen: die der
+        // gesockelten Radius-Juwelen (auch PoVs eigene), aufgefuellt mit Zonen von Hand um Sockel-Knoten, damit der
+        // Vergleich auch ohne gesockeltes Juwel laeuft. Liest nur. Weicht je eine Zone ab, schaltet die Mod fuer diese Sitzung
+        // auf den Weg von 1.0.2 (Fast.Reference): die Werte bleiben dann richtig, nur langsamer.
+        static void FastPath(int limit)
+        {
+            Fast.Ensure();
+            report.Add("Info: " + Fast.State);
+            if (!PoVUniqueJewelsPlugin.Values || !PovRefs.Has("radius")) { report.Add("Info: Weg R aus, Vergleich der Zugriffe ausgelassen"); return; }
+            object pr = Lookups.ProgressCurrent != null ? Lookups.ProgressCurrent.Invoke(null, null) : null;
+            if (pr == null || Player.m_localPlayer == null) { report.Add("Info: kein Spieler, Vergleich der Zugriffe ausgelassen"); return; }
+            List<object> zones = new List<object>();
+            IList real = PovRefs.mZones.Invoke(null, new[] { pr, (object)false }) as IList;
+            if (real != null) foreach (object z in real) { if (zones.Count < limit) zones.Add(z); }
+            int fromJewels = zones.Count;
+            IDictionary nodes = PovRefs.fTreeNodes.GetValue(null) as IDictionary;
+            FieldInfo zc = PovRefs.tZone.GetField("Center"), zr = PovRefs.tZone.GetField("Radius");
+            if (nodes != null && zc != null && zr != null && zones.Count < limit)
+            {
+                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+                List<object> socketNodes = new List<object>();
+                foreach (object node in nodes.Values)
+                {
+                    if (node == null) continue;
+                    UnityEngine.Vector2 pos = (UnityEngine.Vector2)PovRefs.fNodePos.GetValue(node);
+                    minX = Math.Min(minX, pos.x); maxX = Math.Max(maxX, pos.x); minY = Math.Min(minY, pos.y); maxY = Math.Max(maxY, pos.y);
+                    if (PovRefs.fNodeSize.GetValue(node).ToString() == "Socket") socketNodes.Add(node);
+                }
+                float radius = 0.06f * (float)Math.Sqrt((maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY));
+                int step = Math.Max(1, socketNodes.Count / Math.Max(1, limit - zones.Count));
+                for (int i = 0; i < socketNodes.Count && zones.Count < limit; i += step)
+                {
+                    object zone = Activator.CreateInstance(PovRefs.tZone);
+                    zc.SetValue(zone, PovRefs.fNodePos.GetValue(socketNodes[i]));
+                    zr.SetValue(zone, radius);
+                    PovRefs.fZoneSocket.SetValue(zone, PovRefs.fNodeId.GetValue(socketNodes[i]));
+                    zones.Add(zone);
+                }
+            }
+            int bad = 0, mods = 0;
+            System.Diagnostics.Stopwatch fast = new System.Diagnostics.Stopwatch(), slow = new System.Diagnostics.Stopwatch();
+            foreach (object zone in zones)
+            {
+                int n, m;
+                Radius.Describe(pr, zone, false, out n);   // einmal vorab: der erste Aufruf traegt das Uebersetzen der Delegaten
+                fast.Start(); string a = Radius.Describe(pr, zone, false, out n); fast.Stop();
+                slow.Start(); string b = Radius.Describe(pr, zone, true, out m); slow.Stop();
+                mods += n;
+                if (a != b)
+                {
+                    bad++;
+                    if (bad <= 3) report.Add("FAIL Zone " + PovRefs.fZoneSocket.GetValue(zone) + ": gebunden " + n + " Knoten-Mods, Reflection " + m);
+                }
+            }
+            if (zones.Count == 0) { report.Add("Info: keine Zone zum Vergleichen gefunden"); return; }
+            report.Add("Info: Knoten-Mods im Radius je Zone: gebunden " + (fast.Elapsed.TotalMilliseconds / zones.Count).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) +
+                       " ms, Reflection wie 1.0.2 " + (slow.Elapsed.TotalMilliseconds / zones.Count).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " ms (" +
+                       (nodes != null ? nodes.Count : 0) + " Knoten im Baum)");
+            if (bad > 0)
+            {
+                Fast.Reference = true;
+                report.Add("FAIL Gebundene Zugriffe weichen ab: fuer diese Sitzung abgeschaltet, die Werte-Rechnung laeuft wie in 1.0.2");
+            }
+            Check(bad == 0, "Gebundene Zugriffe = Reflection in " + zones.Count + " Zonen (" + fromJewels + " von gesockelten Juwelen), " + mods +
+                            " Knoten-Mods; abweichend " + bad);
         }
 
         // ------------------------------------------------------------------ sfu_give

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 (2026-12-07)
+- Checked with Path of Valheiman 7.3.0. It still runs with 7.2.1.
+- Faster value calculation for jewels with a radius: the passives inside the radius are read through bound calls, no longer through reflection for every node of the tree. PoV runs this step on every recalculation of your values, several times for one tooltip in the passive tree window. In our automated run it took 12.4 ms instead of 21.7 ms per socket radius.
+- The 0.5 s check of conditions and events reads the socketed jewels once instead of twice.
+- Same jewels, effect lines, values, drops and boss tables as 1.0.2. In an offline comparison the values handed to PoV were the same as with 1.0.2, byte for byte.
+- If a PoV update changes one of the bound places, that part runs as in 1.0.2 and the log warns once. `sfu_selftest` compares both ways on your own tree.
+
 ## 1.0.2 (2026-12-06)
 - First release on Hexium.
 - 67 unique jewels for Path of Valheiman 7.2.1 with their own icons, from PoV's unique jewel pool and from ten boss tables.

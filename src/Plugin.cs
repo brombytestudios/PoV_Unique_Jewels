@@ -16,7 +16,7 @@ namespace Senfdeckel.PoVUniqueJewels
     {
         public const string PluginGuid = "senfdeckel.povuniquejewels";
         public const string PluginName = "PoV Unique Jewels";
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.0.3";
         public const string PovGuid = "treextr.pathofvalheiman";
         public const string ClusterGuid = "senfdeckel.povclusterjewels";
 
@@ -94,8 +94,14 @@ namespace Senfdeckel.PoVUniqueJewels
             if (!Ready) return;
             if (Values)
             {
-                Effects.Tick(UnityEngine.Time.time);
-                JewelEvents.Update(UnityEngine.Time.deltaTime, UnityEngine.Time.time);
+                // Die zwei Halbsekunden-Takte teilen sich innerhalb dieses Aufrufs ein Lesen der gesockelten Juwelen
+                Sockets.BeginUpdate();
+                try
+                {
+                    Effects.Tick(UnityEngine.Time.time);
+                    JewelEvents.Update(UnityEngine.Time.deltaTime, UnityEngine.Time.time);
+                }
+                finally { Sockets.EndUpdate(); }
             }
             SelfTest.Tick(UnityEngine.Time.time);
         }

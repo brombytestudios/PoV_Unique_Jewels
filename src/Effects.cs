@@ -34,34 +34,36 @@ namespace Senfdeckel.PoVUniqueJewels
         internal void Add(string stat, float value, string form, params string[] subjects)
         {
             object mod = PovRefs.mModOver.Invoke(null, new object[] { StatOf(stat), value, SubjectsOf(subjects) });
-            PovRefs.fModForm.SetValue(mod, Enum.Parse(PovRefs.tForm, form));
+            PovRefs.fModForm.SetValue(mod, Fast.Parse(PovRefs.tForm, form));
             Push(mod);
         }
 
         // Wert mit Bedingung (PoV wertet sie live aus)
         internal void AddWhen(string stat, float value, string form, string condition, float threshold, params string[] subjects)
         {
-            object mod = PovRefs.mModWhen.Invoke(null, new object[] { StatOf(stat), value, Enum.Parse(PovRefs.tCondition, condition), threshold });
-            PovRefs.fModForm.SetValue(mod, Enum.Parse(PovRefs.tForm, form));
+            object mod = PovRefs.mModWhen.Invoke(null, new object[] { StatOf(stat), value, Fast.Parse(PovRefs.tCondition, condition), threshold });
+            PovRefs.fModForm.SetValue(mod, Fast.Parse(PovRefs.tForm, form));
             if (subjects.Length > 0) PovRefs.fModOvers.SetValue(mod, SubjectsOf(subjects));
             Push(mod);
         }
 
         internal void PushMod(object boxedMod) { Push(boxedMod); }
 
+        // StatSet.AddAll(new Mod[] { mod }): seit 1.0.3 ueber den gebundenen Aufruf, sonst wie bisher per Reflection
         void Push(object boxedMod)
         {
+            if (boxedMod != null && Fast.Push) { Fast.PushMod(Stats, boxedMod); return; }
             Array arr = Array.CreateInstance(PovRefs.tMod, 1);
             arr.SetValue(boxedMod, 0);
             PovRefs.mAddAllMods.Invoke(Stats, new object[] { arr });
         }
 
-        internal static object StatOf(string stat) { return Enum.Parse(PovRefs.tStat, PovRefs.StatName(stat)); }
+        internal static object StatOf(string stat) { return Fast.Parse(PovRefs.tStat, PovRefs.StatName(stat)); }
 
         internal static Array SubjectsOf(string[] subjects)
         {
             Array a = Array.CreateInstance(PovRefs.tSubject, subjects.Length);
-            for (int i = 0; i < subjects.Length; i++) a.SetValue(Enum.Parse(PovRefs.tSubject, subjects[i]), i);
+            for (int i = 0; i < subjects.Length; i++) a.SetValue(Fast.Parse(PovRefs.tSubject, subjects[i]), i);
             return a;
         }
     }
@@ -78,9 +80,11 @@ namespace Senfdeckel.PoVUniqueJewels
         {
             if (__0 == null) return;
             SpecialS.Forget(__0);   // PoV berechnet dasselbe StatSet neu: Ymir's-Blood-Markierung nur, wenn das Juwel noch steckt
+            Sockets.Invalidate();   // PoV rechnet neu: was sich die Halbsekunden-Takte in diesem Update geteilt haben, gilt nicht weiter
             if (__1 == null) return;
             try { Apply(__0, __1); }
             catch (Exception e) { PoVUniqueJewelsPlugin.WarnOnce("addstats", "Juwel-Werte nicht berechnet: " + e); }
+            finally { Radius.EndPass(); }
         }
 
         static void Apply(object __0, object __1)
@@ -93,8 +97,8 @@ namespace Senfdeckel.PoVUniqueJewels
             IList zones = null;
             foreach (object entry in socketed)
             {
-                string socket = (string)entry.GetType().GetField("Item1").GetValue(entry);
-                object gem = entry.GetType().GetField("Item2").GetValue(entry);
+                string socket = Sockets.SocketOf(entry);
+                object gem = Sockets.GemOf(entry);
                 object kind = gem != null ? PovRefs.fGemKind.GetValue(gem) : null;
                 if (kind == null || !KindRegistry.IsOwn((string)PovRefs.fKindId.GetValue(kind))) continue;
                 IList rolled = PovRefs.mGemAffixes.Invoke(gem, null) as IList;
@@ -150,16 +154,11 @@ namespace Senfdeckel.PoVUniqueJewels
 
         static string Signature(object pr, Player p)
         {
-            IList socketed = PovRefs.mSocketed.Invoke(null, new[] { pr }) as IList;
-            if (socketed == null) return null;
+            List<IList> own = Sockets.OwnRolled(pr);
+            if (own == null) return null;
             System.Text.StringBuilder sb = null;
-            foreach (object entry in socketed)
+            foreach (IList rolled in own)
             {
-                object gem = entry.GetType().GetField("Item2").GetValue(entry);
-                object kind = gem != null ? PovRefs.fGemKind.GetValue(gem) : null;
-                if (kind == null || !KindRegistry.IsOwn((string)PovRefs.fKindId.GetValue(kind))) continue;
-                IList rolled = PovRefs.mGemAffixes.Invoke(gem, null) as IList;
-                if (rolled == null) continue;
                 foreach (object r in rolled)
                 {
                     string id = (string)PovRefs.fRolledId.GetValue(r);

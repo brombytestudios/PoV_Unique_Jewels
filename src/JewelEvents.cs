@@ -53,18 +53,11 @@ namespace Senfdeckel.PoVUniqueJewels
             object pr = Lookups.Ok(Lookups.ProgressCurrent, "Weg E (Progress.Current)") ? Lookups.ProgressCurrent.Invoke(null, null) : null;
             if (pr == null) { values = new Dictionary<string, float>(); return; }
             List<KeyValuePair<string, float>> rolls = new List<KeyValuePair<string, float>>();
-            IList socketed = PovRefs.mSocketed.Invoke(null, new[] { pr }) as IList;
-            if (socketed != null)
-                foreach (object entry in socketed)
-                {
-                    object gem = entry.GetType().GetField("Item2").GetValue(entry);
-                    object kind = gem != null ? PovRefs.fGemKind.GetValue(gem) : null;
-                    if (kind == null || !KindRegistry.IsOwn((string)PovRefs.fKindId.GetValue(kind))) continue;
-                    IList rolled = PovRefs.mGemAffixes.Invoke(gem, null) as IList;
-                    if (rolled == null) continue;
+            List<IList> own = Sockets.OwnRolled(pr);
+            if (own != null)
+                foreach (IList rolled in own)
                     foreach (object r in rolled)
                         rolls.Add(new KeyValuePair<string, float>((string)PovRefs.fRolledId.GetValue(r), (float)PovRefs.fRolledValue.GetValue(r)));
-                }
             values = Sum(rolls);
         }
 
