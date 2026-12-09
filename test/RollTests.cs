@@ -21,8 +21,13 @@ static partial class UniqueJewelsTest
 
     public static int RngRangeInt(int a, int b) { return b > a ? rollRng.Next(a, b) : a; }
 
+    // 08.12.2026 (PoV 7.4.0): RollLine ruft zusaetzlich UnityEngine.Random.value.
+    public static float RngValue() { return (float)rollRng.NextDouble(); }
+
     // Wie PoVs UniqueItems.Weighted<T> (IL gelesen, 7.0.2 und 7.2.1 gleich): Summe der Gewichte (je mindestens 0), Zufall in
     // 0..Summe, der erste Eintrag, bei dem der Rest unter 0 faellt, sonst der letzte; bei Summe 0 der erste.
+    // 08.12.2026: seit PoV 7.4.0 hat Weighted<T> einen dritten Parameter (System.Random rng; null = UnityEngine.Random).
+    // Die beiden Ersetzungen unten nehmen ihn vor dem Aufruf vom Stapel; der Zufall kommt weiter aus rollRng.
     public static object RngWeighted(IList list, Delegate weight)
     {
         float total = 0f;
@@ -58,12 +63,30 @@ static partial class UniqueJewelsTest
                     ins.Operand = module.ImportReference(mr.ReturnType.FullName == "System.Int32" ? ri : rf);
                     rollSwaps++;
                 }
+                else if (mr.DeclaringType.FullName == "UnityEngine.Random" && mr.Name == "get_value")
+                {
+                    ins.Operand = module.ImportReference(typeof(UniqueJewelsTest).GetMethod("RngValue", S));   // ab PoV 7.4.0
+                    rollSwaps++;
+                }
                 else if (mr.Name == "Weighted" && mr is Mono.Cecil.GenericInstanceMethod)
                 {
                     Mono.Cecil.TypeReference t = ((Mono.Cecil.GenericInstanceMethod)mr).GenericArguments[0];
-                    ins.OpCode = Mono.Cecil.Cil.OpCodes.Call;
-                    ins.Operand = module.ImportReference(rw);
-                    il.InsertAfter(ins, il.Create(Mono.Cecil.Cil.OpCodes.Castclass, t));
+                    Mono.Cecil.Cil.Instruction call = ins;
+                    if (mr.Parameters.Count == 3)
+                    {
+                        // ab PoV 7.4.0: rng vom Stapel. Die alte Anweisung wird zum Pop (Spruenge auf sie bleiben richtig),
+                        // der Aufruf der Testfassung folgt als neue Anweisung.
+                        call = il.Create(Mono.Cecil.Cil.OpCodes.Call, module.ImportReference(rw));
+                        ins.OpCode = Mono.Cecil.Cil.OpCodes.Pop;
+                        ins.Operand = null;
+                        il.InsertAfter(ins, call);
+                    }
+                    else
+                    {
+                        ins.OpCode = Mono.Cecil.Cil.OpCodes.Call;
+                        ins.Operand = module.ImportReference(rw);
+                    }
+                    il.InsertAfter(call, il.Create(Mono.Cecil.Cil.OpCodes.Castclass, t));
                     rollSwaps++;
                 }
             }
@@ -91,6 +114,14 @@ static partial class UniqueJewelsTest
             if (m != null && m.Name == "Weighted" && m.IsGenericMethod)
             {
                 Type t = m.GetGenericArguments()[0];
+                if (m.GetParameters().Length == 3)
+                {
+                    // ab PoV 7.4.0: rng vom Stapel; Sprungmarken des Aufrufs wandern auf das Pop.
+                    CodeInstruction pop = new CodeInstruction(OpCodes.Pop);
+                    pop.labels.AddRange(c.labels);
+                    c.labels.Clear();
+                    yield return pop;
+                }
                 c.opcode = OpCodes.Call;
                 c.operand = rw;
                 rollSwaps++;

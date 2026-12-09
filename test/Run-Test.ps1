@@ -9,6 +9,8 @@ Offline-Test von PoV Unique Jewels gegen PoV 7.0.2 und 7.2.1, je ohne und mit Po
 - Volle Ausgabe je Lauf in test\out\<lauf>.txt; auf der Konsole nur Ergebnis-, FAIL- und SKIP-Zeilen.
 - -Only: Testnamen (Komma-Liste, * erlaubt), z. B. -Only RefsResolve oder -Only 'Defs*,PoolWeightSum'.
 - -Runs: Auswahl der Laeufe (702, 721, 702c, 721c; c = mit Cluster Jewels). Standard: alle vier.
+  Seit 08.12.2026 zusaetzlich waehlbar: 730, 740, 730c, 740c (PoV 7.3.0 und 7.4.0 aus downloads\, nur gelesen)
+  und 750, 750c (PoV 7.5.0 aus _vorabpruefung\pov750, nur gelesen), 751, 751c (PoV 7.5.1 aus downloads\, seit 09.12.2026).
 - Geprueft wird dist-<Version>\Senfdeckel-PoVUniqueJewels\PoVUniqueJewels.dll (<Version> = PluginVersion in src\Plugin.cs).
   -Dll: eine andere DLL, z. B. die eingefrorene 1.0.2 in ..\dist (Tests, die es erst seit 1.0.3 gibt, mit -Only aussparen).
 - Vergleich der Werte gegen 1.0.2 und Zeitmessung: test\vergleich\Run-Vergleich.ps1.
@@ -29,6 +31,10 @@ $managed = Join-Path $root 'server\valheim_server_Data\Managed'
 $pov = @{
   '702' = Join-Path $root 'server-baur\BepInEx\plugins\treextr-PathOfValheiman\PathOfValheiman\PathOfValheiman.dll'
   '721' = Join-Path $root 'downloads\treextr-PathOfValheiman-7.2.1\extracted\plugins\PathOfValheiman\PathOfValheiman.dll'
+  '730' = Join-Path $root 'downloads\treextr-PathOfValheiman-7.3.0\extracted\plugins\PathOfValheiman\PathOfValheiman.dll'
+  '740' = Join-Path $root 'downloads\treextr-PathOfValheiman-7.4.0\extracted\plugins\PathOfValheiman\PathOfValheiman.dll'
+  '750' = Join-Path $root '_vorabpruefung\pov750\plugins\PathOfValheiman\PathOfValheiman.dll'
+  '751' = Join-Path $root 'downloads\treextr-PathOfValheiman-7.5.1\extracted\plugins\PathOfValheiman\PathOfValheiman.dll'   # 09.12.2026 (pov751-suiten)
 }
 $clusterDll = Join-Path $root 'Tools\PoVClusterJewels\dist-pov7\Senfdeckel-PoVClusterJewels\PoVClusterJewels.dll'
 $verLine = Select-String -Path (Join-Path $tool 'src\Plugin.cs') -Pattern 'PluginVersion\s*=\s*"([0-9.]+)"' | Select-Object -First 1
